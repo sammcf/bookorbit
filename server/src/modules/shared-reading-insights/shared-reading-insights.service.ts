@@ -3,9 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
   ReadingInsightsAccessHistoryPage,
+  ReadingInsightsEligibleViewerPage,
   ReadingInsightsPreview,
   ReadingInsightsSharingLevel,
   ReadingInsightsSharingSettings,
+  ReadingInsightsSharedWithMePage,
+  ReadingInsightsViewerGrant,
+  ReadingInsightsViewerGrantPage,
   SharedReadingInsightsDetail,
   SharedReadingInsightsSummary,
   SharedReadingInsightsViewSession,
@@ -33,7 +37,10 @@ export class SharedReadingInsightsService {
 
   async updateMySettings(user: RequestUser, sharingLevel: ReadingInsightsSharingLevel): Promise<ReadingInsightsSharingSettings> {
     const consentedAt = sharingLevel === 'private' ? null : new Date();
-    const row = await this.repository.updateSharingSettings(user.id, sharingLevel, consentedAt);
+    const row =
+      sharingLevel === 'private'
+        ? await this.repository.updateSharingSettingsAndCleanup(user.id, sharingLevel, consentedAt)
+        : await this.repository.updateSharingSettings(user.id, sharingLevel, consentedAt);
     if (!row) throw new NotFoundException('User not found');
     await this.auditService.record({
       userId: user.id,
@@ -45,6 +52,116 @@ export class SharedReadingInsightsService {
       meta: { sharingLevel },
     });
     return this.mapSettings(row);
+  }
+
+  async listMyViewers(userId: number, page: number, pageSize: number, search?: string): Promise<ReadingInsightsViewerGrantPage> {
+    const result = await this.repository.listViewers(userId, page, pageSize, search);
+    return {
+      items: result.items.map((item) => ({ ...item, grantedAt: item.grantedAt.toISOString() })),
+      total: result.total,
+      page,
+      pageSize,
+    };
+  }
+
+  async listEligibleViewers(userId: number, page: number, pageSize: number, search?: string): Promise<ReadingInsightsEligibleViewerPage> {
+    const result = await this.repository.listEligibleViewers(userId, page, pageSize, search);
+    return { ...result, page, pageSize };
+  }
+
+  async grantViewer(user: RequestUser, viewerUserId: number): Promise<ReadingInsightsViewerGrant> {
+    const settings = await this.repository.getSharingSettings(user.id);
+    if (!settings) throw new NotFoundException('User not found');
+    if (settings.readingInsightsSharingLevel === 'private') {
+      throw new BadRequestException({
+        message: 'Choose a sharing level before adding viewers',
+        errorCode: 'READING_INSIGHTS_PRIVATE',
+      });
+    }
+    const grant = await this.repository.grantViewer(user.id, viewerUserId);
+    if (!grant) throw new NotFoundException('Viewer not found');
+    await this.auditService.record({
+      userId: user.id,
+      actorUsername: user.username,
+      action: AuditAction.ReadingInsightsViewerGrant,
+      resource: AuditResource.ReadingInsightsProfile,
+      resourceId: user.id,
+      description: `Granted reading insights access to user #${viewerUserId}`,
+      meta: { viewerUserId },
+    });
+    return { ...grant, grantedAt: grant.grantedAt.toISOString() };
+  }
+
+  async revokeViewer(user: RequestUser, viewerUserId: number): Promise<void> {
+    const revoked = await this.repository.revokeViewer(user.id, viewerUserId);
+    if (!revoked) return;
+    await this.auditService.record({
+      userId: user.id,
+      actorUsername: user.username,
+      action: AuditAction.ReadingInsightsViewerRevoke,
+      resource: AuditResource.ReadingInsightsProfile,
+      resourceId: user.id,
+      description: `Revoked reading insights access from user #${viewerUserId}`,
+      meta: { viewerUserId },
+    });
+  }
+
+  async listSharedWithMe(viewerUserId: number, page: number, pageSize: number): Promise<ReadingInsightsSharedWithMePage> {
+    const result = await this.repository.listSharedWithViewer(viewerUserId, page, pageSize);
+    return {
+      items: result.items.filter((item): item is typeof item & { sharingLevel: 'summary' | 'detailed' } => item.sharingLevel !== 'private'),
+      total: result.total,
+      page,
+      pageSize,
+    };
+  }
+
+  async createGrantedViewSession(viewer: RequestUser, subjectUserId: number): Promise<SharedReadingInsightsViewSession> {
+    const subject = await this.getGrantedSubjectOrThrow(viewer.id, subjectUserId);
+    const id = randomUUID();
+    const expiresAt = new Date(Date.now() + VIEW_SESSION_TTL_MS);
+    await this.repository.createViewSession({
+      id,
+      viewerUserId: viewer.id,
+      subjectUserId,
+      sharingLevel: subject.readingInsightsSharingLevel,
+      expiresAt,
+    });
+    await this.auditService.record({
+      userId: viewer.id,
+      actorUsername: viewer.username,
+      action: AuditAction.ReadingInsightsProfileView,
+      resource: AuditResource.ReadingInsightsProfile,
+      resourceId: subjectUserId,
+      description: `Viewed shared reading insights for user #${subjectUserId}`,
+      meta: { subjectUserId, sharingLevel: subject.readingInsightsSharingLevel, viewSessionId: id, accessMode: 'grant' },
+    });
+    return {
+      viewSessionId: id,
+      sharingLevel: subject.readingInsightsSharingLevel,
+      expiresAt: expiresAt.toISOString(),
+      subject: { subjectUserId: subject.subjectUserId, name: subject.name },
+    };
+  }
+
+  async getGrantedSummary(
+    viewer: RequestUser,
+    subjectUserId: number,
+    viewSessionId: string | undefined,
+    days: number,
+  ): Promise<SharedReadingInsightsSummary> {
+    const sharingLevel = await this.authorizeGrantedView(viewer.id, subjectUserId, viewSessionId, 'summary');
+    return this.buildSummary(subjectUserId, days, sharingLevel);
+  }
+
+  async getGrantedDetail(
+    viewer: RequestUser,
+    subjectUserId: number,
+    viewSessionId: string | undefined,
+    days: number,
+  ): Promise<SharedReadingInsightsDetail> {
+    await this.authorizeGrantedView(viewer.id, subjectUserId, viewSessionId, 'detailed');
+    return this.buildDetail(subjectUserId, days);
   }
 
   async createViewSession(viewer: RequestUser, subjectUserId: number): Promise<SharedReadingInsightsViewSession> {
@@ -143,6 +260,44 @@ export class SharedReadingInsightsService {
       throw new ForbiddenException({ message: 'This user shares summary insights only', errorCode: 'READING_INSIGHTS_SUMMARY_ONLY' });
     }
     return effectiveLevel;
+  }
+
+  private async authorizeGrantedView(
+    viewerUserId: number,
+    subjectUserId: number,
+    viewSessionId: string | undefined,
+    requiredLevel: 'summary' | 'detailed',
+  ): Promise<'summary' | 'detailed'> {
+    const subject = await this.getGrantedSubjectOrThrow(viewerUserId, subjectUserId);
+    if (!viewSessionId) {
+      throw new BadRequestException({ message: 'Reading insights view session is required', errorCode: 'READING_INSIGHTS_VIEW_SESSION_REQUIRED' });
+    }
+    const session = await this.repository.getViewSession(viewSessionId, viewerUserId, subjectUserId);
+    if (!session) {
+      throw new ForbiddenException({
+        message: 'Reading insights view session is invalid or expired',
+        errorCode: 'READING_INSIGHTS_VIEW_SESSION_INVALID',
+      });
+    }
+    const effectiveLevel = session.sharingLevel === 'detailed' && subject.readingInsightsSharingLevel === 'detailed' ? 'detailed' : 'summary';
+    if (requiredLevel === 'detailed' && effectiveLevel !== 'detailed') {
+      throw new ForbiddenException({ message: 'This user shares summary insights only', errorCode: 'READING_INSIGHTS_SUMMARY_ONLY' });
+    }
+    return effectiveLevel;
+  }
+
+  private async getGrantedSubjectOrThrow(
+    viewerUserId: number,
+    subjectUserId: number,
+  ): Promise<{ subjectUserId: number; name: string; readingInsightsSharingLevel: 'summary' | 'detailed' }> {
+    const subject = await this.repository.getGrantedSubject(viewerUserId, subjectUserId);
+    if (!subject || subject.readingInsightsSharingLevel === 'private') {
+      throw new NotFoundException({
+        message: 'Reading insights are not shared with you',
+        errorCode: 'READING_INSIGHTS_NOT_SHARED',
+      });
+    }
+    return { ...subject, readingInsightsSharingLevel: subject.readingInsightsSharingLevel };
   }
 
   private async buildSummary(userId: number, days: number, sharingLevel: 'summary' | 'detailed'): Promise<SharedReadingInsightsSummary> {

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { BroadReadingGenre, ReadingInsightsSharingLevel } from '@bookorbit/types';
-import { and, desc, eq, gte, gt, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, gt, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -29,6 +29,158 @@ export class SharedReadingInsightsRepository {
         consentedAt: schema.users.readingInsightsConsentedAt,
       });
     return row;
+  }
+
+  updateSharingSettingsAndCleanup(userId: number, sharingLevel: ReadingInsightsSharingLevel, consentedAt: Date | null) {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.users)
+        .set({ readingInsightsSharingLevel: sharingLevel, readingInsightsConsentedAt: consentedAt })
+        .where(eq(schema.users.id, userId))
+        .returning({
+          sharingLevel: schema.users.readingInsightsSharingLevel,
+          consentedAt: schema.users.readingInsightsConsentedAt,
+        });
+      if (!row || sharingLevel !== 'private') return row;
+      await tx.delete(schema.readingInsightViewerGrants).where(eq(schema.readingInsightViewerGrants.subjectUserId, userId));
+      await tx.delete(schema.sharedReadingInsightViewSessions).where(eq(schema.sharedReadingInsightViewSessions.subjectUserId, userId));
+      return row;
+    });
+  }
+
+  async listViewers(subjectUserId: number, page: number, pageSize: number, search?: string) {
+    const conditions = [eq(schema.readingInsightViewerGrants.subjectUserId, subjectUserId)];
+    const pattern = this.searchPattern(search);
+    if (pattern) conditions.push(or(ilike(schema.users.name, pattern), ilike(schema.users.username, pattern))!);
+    const where = and(...conditions);
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select({
+          viewerUserId: schema.users.id,
+          name: schema.users.name,
+          username: schema.users.username,
+          grantedAt: schema.readingInsightViewerGrants.createdAt,
+        })
+        .from(schema.readingInsightViewerGrants)
+        .innerJoin(schema.users, eq(schema.users.id, schema.readingInsightViewerGrants.viewerUserId))
+        .where(where)
+        .orderBy(asc(schema.users.name), asc(schema.users.id))
+        .limit(pageSize)
+        .offset(page * pageSize),
+      this.db
+        .select({ total: count() })
+        .from(schema.readingInsightViewerGrants)
+        .innerJoin(schema.users, eq(schema.users.id, schema.readingInsightViewerGrants.viewerUserId))
+        .where(where),
+    ]);
+    return { items, total: Number(total) };
+  }
+
+  async listEligibleViewers(subjectUserId: number, page: number, pageSize: number, search?: string) {
+    const conditions = [eq(schema.users.active, true), ne(schema.users.id, subjectUserId)];
+    const pattern = this.searchPattern(search);
+    if (pattern) conditions.push(or(ilike(schema.users.name, pattern), ilike(schema.users.username, pattern))!);
+    const where = and(...conditions);
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select({ viewerUserId: schema.users.id, name: schema.users.name, username: schema.users.username })
+        .from(schema.users)
+        .where(where)
+        .orderBy(asc(schema.users.name), asc(schema.users.id))
+        .limit(pageSize)
+        .offset(page * pageSize),
+      this.db.select({ total: count() }).from(schema.users).where(where),
+    ]);
+    return { items, total: Number(total) };
+  }
+
+  async grantViewer(subjectUserId: number, viewerUserId: number) {
+    return this.db.transaction(async (tx) => {
+      const [viewer] = await tx
+        .select({ viewerUserId: schema.users.id, name: schema.users.name, username: schema.users.username })
+        .from(schema.users)
+        .where(and(eq(schema.users.id, viewerUserId), eq(schema.users.active, true), ne(schema.users.id, subjectUserId)))
+        .limit(1);
+      if (!viewer) return undefined;
+      await tx.insert(schema.readingInsightViewerGrants).values({ subjectUserId, viewerUserId }).onConflictDoNothing();
+      const [grant] = await tx
+        .select({ grantedAt: schema.readingInsightViewerGrants.createdAt })
+        .from(schema.readingInsightViewerGrants)
+        .where(
+          and(eq(schema.readingInsightViewerGrants.subjectUserId, subjectUserId), eq(schema.readingInsightViewerGrants.viewerUserId, viewerUserId)),
+        )
+        .limit(1);
+      return grant ? { ...viewer, grantedAt: grant.grantedAt } : undefined;
+    });
+  }
+
+  async revokeViewer(subjectUserId: number, viewerUserId: number) {
+    return this.db.transaction(async (tx) => {
+      const deleted = await tx
+        .delete(schema.readingInsightViewerGrants)
+        .where(
+          and(eq(schema.readingInsightViewerGrants.subjectUserId, subjectUserId), eq(schema.readingInsightViewerGrants.viewerUserId, viewerUserId)),
+        )
+        .returning({ viewerUserId: schema.readingInsightViewerGrants.viewerUserId });
+      await tx
+        .delete(schema.sharedReadingInsightViewSessions)
+        .where(
+          and(
+            eq(schema.sharedReadingInsightViewSessions.subjectUserId, subjectUserId),
+            eq(schema.sharedReadingInsightViewSessions.viewerUserId, viewerUserId),
+          ),
+        );
+      return deleted.length > 0;
+    });
+  }
+
+  async listSharedWithViewer(viewerUserId: number, page: number, pageSize: number) {
+    const where = and(
+      eq(schema.readingInsightViewerGrants.viewerUserId, viewerUserId),
+      eq(schema.users.active, true),
+      ne(schema.users.readingInsightsSharingLevel, 'private'),
+    );
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select({
+          subjectUserId: schema.users.id,
+          name: schema.users.name,
+          sharingLevel: schema.users.readingInsightsSharingLevel,
+        })
+        .from(schema.readingInsightViewerGrants)
+        .innerJoin(schema.users, eq(schema.users.id, schema.readingInsightViewerGrants.subjectUserId))
+        .where(where)
+        .orderBy(asc(schema.users.name), asc(schema.users.id))
+        .limit(pageSize)
+        .offset(page * pageSize),
+      this.db
+        .select({ total: count() })
+        .from(schema.readingInsightViewerGrants)
+        .innerJoin(schema.users, eq(schema.users.id, schema.readingInsightViewerGrants.subjectUserId))
+        .where(where),
+    ]);
+    return { items, total: Number(total) };
+  }
+
+  async getGrantedSubject(viewerUserId: number, subjectUserId: number) {
+    const [subject] = await this.db
+      .select({
+        subjectUserId: schema.users.id,
+        name: schema.users.name,
+        readingInsightsSharingLevel: schema.users.readingInsightsSharingLevel,
+      })
+      .from(schema.readingInsightViewerGrants)
+      .innerJoin(schema.users, eq(schema.users.id, schema.readingInsightViewerGrants.subjectUserId))
+      .where(
+        and(
+          eq(schema.readingInsightViewerGrants.viewerUserId, viewerUserId),
+          eq(schema.readingInsightViewerGrants.subjectUserId, subjectUserId),
+          eq(schema.users.active, true),
+          ne(schema.users.readingInsightsSharingLevel, 'private'),
+        ),
+      )
+      .limit(1);
+    return subject;
   }
 
   createViewSession(values: typeof schema.sharedReadingInsightViewSessions.$inferInsert) {
@@ -208,5 +360,10 @@ export class SharedReadingInsightsRepository {
     since.setUTCHours(0, 0, 0, 0);
     since.setUTCDate(since.getUTCDate() - (days - 1));
     return since;
+  }
+
+  private searchPattern(search?: string): string | undefined {
+    const value = search?.trim();
+    return value ? `%${value.replace(/[\\%_]/g, '\\$&')}%` : undefined;
   }
 }

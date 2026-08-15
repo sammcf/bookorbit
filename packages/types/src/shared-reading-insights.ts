@@ -102,9 +102,48 @@ export interface SharedReadingInsightsViewSession {
   viewSessionId: string;
   sharingLevel: Exclude<ReadingInsightsSharingLevel, "private">;
   expiresAt: string;
+  subject?: { subjectUserId: number; name: string };
+}
+
+export interface ReadingInsightsViewerGrant {
+  viewerUserId: number;
+  name: string;
+  username: string;
+  grantedAt: string;
+}
+
+export interface ReadingInsightsViewerGrantPage {
+  items: ReadingInsightsViewerGrant[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ReadingInsightsEligibleViewer {
+  viewerUserId: number;
+  name: string;
+  username: string;
+}
+
+export interface ReadingInsightsEligibleViewerPage {
+  items: ReadingInsightsEligibleViewer[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ReadingInsightsSharedSubject {
+  subjectUserId: number;
+  name: string;
+  sharingLevel: Exclude<ReadingInsightsSharingLevel, "private">;
+}
+
+export interface ReadingInsightsSharedWithMePage {
+  items: ReadingInsightsSharedSubject[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export type ReadingInsightsPreview =
-  | ReadingInsightsSharingSettings
-  | SharedReadingInsightsSummary
-  | { summary: SharedReadingInsightsSummary; detail: SharedReadingInsightsDetail };
+  ReadingInsightsSharingSettings | SharedReadingInsightsSummary | { summary: SharedReadingInsightsSummary; detail: SharedReadingInsightsDetail };

@@ -46,12 +46,12 @@ describe('SharedReadingInsightsService', () => {
   });
 
   it('withdraws consent with a null timestamp and rejects missing update targets', async () => {
-    const repository = { updateSharingSettings: vi.fn().mockResolvedValueOnce({ sharingLevel: 'private', consentedAt: null }) };
+    const repository = { updateSharingSettingsAndCleanup: vi.fn().mockResolvedValueOnce({ sharingLevel: 'private', consentedAt: null }) };
     const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const service = new SharedReadingInsightsService(repository as never, audit as never);
 
     await expect(service.updateMySettings(makeUser(), 'private')).resolves.toEqual({ sharingLevel: 'private', consentedAt: null });
-    expect(repository.updateSharingSettings).toHaveBeenCalledWith(5, 'private', null);
+    expect(repository.updateSharingSettingsAndCleanup).toHaveBeenCalledWith(5, 'private', null);
     await expect(service.updateMySettings(makeUser(), 'private')).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -257,5 +257,76 @@ describe('SharedReadingInsightsService', () => {
     const result = await service.getMyAccessHistory(9, 1, 20);
 
     expect(result.items[0].sharingLevel).toBe('summary');
+  });
+
+  it('lists only subjects who granted the current viewer access', async () => {
+    const repository = {
+      listSharedWithViewer: vi.fn().mockResolvedValue({
+        items: [{ subjectUserId: 9, name: 'Sam', sharingLevel: 'summary' }],
+        total: 1,
+      }),
+    };
+    const service = new SharedReadingInsightsService(repository as never, {} as never);
+
+    await expect(service.listSharedWithMe(5, 0, 20)).resolves.toEqual({
+      items: [{ subjectUserId: 9, name: 'Sam', sharingLevel: 'summary' }],
+      total: 1,
+      page: 0,
+      pageSize: 20,
+    });
+    expect(repository.listSharedWithViewer).toHaveBeenCalledWith(5, 0, 20);
+  });
+
+  it('returns the same not-found response for missing, private, and ungranted peer profiles', async () => {
+    for (const grant of [undefined, { readingInsightsSharingLevel: 'private' }]) {
+      const repository = { getGrantedSubject: vi.fn().mockResolvedValue(grant) };
+      const service = new SharedReadingInsightsService(repository as never, {} as never);
+
+      await expect(service.createGrantedViewSession(makeUser(), 9)).rejects.toMatchObject({
+        status: 404,
+        response: { errorCode: 'READING_INSIGHTS_NOT_SHARED' },
+      });
+    }
+  });
+
+  it('rechecks the grant on every peer data request so revoke invalidates a live session', async () => {
+    const repository = {
+      getViewSession: vi.fn().mockResolvedValue({ id: 'session', sharingLevel: 'detailed' }),
+      getGrantedSubject: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new SharedReadingInsightsService(repository as never, {} as never);
+
+    await expect(service.getGrantedSummary(makeUser(), 9, 'session', 90)).rejects.toMatchObject({
+      status: 404,
+      response: { errorCode: 'READING_INSIGHTS_NOT_SHARED' },
+    });
+  });
+
+  it('withdraws consent atomically through the cleanup-aware repository path', async () => {
+    const repository = {
+      updateSharingSettingsAndCleanup: vi.fn().mockResolvedValue({ sharingLevel: 'private', consentedAt: null }),
+    };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const service = new SharedReadingInsightsService(repository as never, audit as never);
+
+    await service.updateMySettings(makeUser(), 'private');
+
+    expect(repository.updateSharingSettingsAndCleanup).toHaveBeenCalledWith(5, 'private', null);
+  });
+
+  it('audits owner grant and revoke without including reading content', async () => {
+    const repository = {
+      getSharingSettings: vi.fn().mockResolvedValue({ readingInsightsSharingLevel: 'summary' }),
+      grantViewer: vi.fn().mockResolvedValue({ viewerUserId: 7, name: 'Alice', username: 'alice', grantedAt: new Date('2026-07-01') }),
+      revokeViewer: vi.fn().mockResolvedValue(true),
+    };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const service = new SharedReadingInsightsService(repository as never, audit as never);
+
+    await service.grantViewer(makeUser(), 7);
+    await service.revokeViewer(makeUser(), 7);
+
+    expect(audit.record).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain('book');
   });
 });

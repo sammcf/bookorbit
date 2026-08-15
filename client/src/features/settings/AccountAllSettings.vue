@@ -5,6 +5,7 @@ import AccountSettings from './AccountSettings.vue'
 import NotificationPreferences from '@/features/notifications/components/NotificationPreferences.vue'
 import ContentRestrictionsSettings from './ContentRestrictionsSettings.vue'
 import PrivacySharingSettings from './PrivacySharingSettings.vue'
+import SharedWithMeSettings from './SharedWithMeSettings.vue'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import SettingsPageHeader from './SettingsPageHeader.vue'
 import SettingsTabs from './components/SettingsTabs.vue'
@@ -37,6 +38,7 @@ const { activeTab, selectTab } = useRouteTab<Tab>({
 
   <AccountSettings v-if="activeTab === 'profile'" embedded />
   <PrivacySharingSettings v-else-if="activeTab === 'privacy'" />
+  <SharedWithMeSettings v-else-if="activeTab === 'shared-with-me'" />
   <NotificationPreferences v-else-if="activeTab === 'notifications'" embedded />
   <ContentRestrictionsSettings v-else-if="activeTab === 'restrictions'" />
 </template>

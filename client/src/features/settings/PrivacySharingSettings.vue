@@ -3,13 +3,18 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, ListChecks, ShieldCheck } from '@lucide/vue'
 import type { ReadingInsightsSharingLevel } from '@bookorbit/types'
+import { Permission } from '@bookorbit/types'
 
 import { formatDateTime, formatNumber } from '@/i18n/formatters'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useReadingInsightsSharing } from './composables/useReadingInsightsSharing'
+import { usePermissions } from '@/features/auth/composables/usePermissions'
+import ReadingInsightsViewerSettings from './ReadingInsightsViewerSettings.vue'
 
 const { t } = useI18n()
 const sharing = useReadingInsightsSharing()
+const { hasPermission } = usePermissions()
+const canManageViewers = computed(() => hasPermission(Permission.ManageUsers))
 const confirmationOpen = ref(false)
 const pendingLevel = ref<ReadingInsightsSharingLevel>('private')
 
@@ -172,6 +177,8 @@ function durationLabel(seconds: number): string {
           </ul>
         </div>
       </section>
+
+      <ReadingInsightsViewerSettings v-if="canManageViewers && sharing.settings.value.sharingLevel !== 'private'" />
 
       <section aria-labelledby="privacy-history-heading" class="rounded-lg border border-border bg-card p-4 shadow-xs md:p-5">
         <h3 id="privacy-history-heading" class="text-sm font-semibold text-foreground">{{ t('settings.privacySharing.history.title') }}</h3>

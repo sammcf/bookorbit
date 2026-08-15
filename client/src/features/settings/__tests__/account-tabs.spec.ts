@@ -4,11 +4,11 @@ import { ACCOUNT_TABS, normalizeAccountTab } from '../lib/account-tabs'
 describe('account-tabs', () => {
   describe('ACCOUNT_TABS', () => {
     it('contains the account settings tabs in display order', () => {
-      expect(ACCOUNT_TABS).toEqual(['profile', 'privacy', 'notifications', 'restrictions'])
+      expect(ACCOUNT_TABS).toEqual(['profile', 'privacy', 'shared-with-me', 'notifications', 'restrictions'])
     })
 
-    it('has length 4', () => {
-      expect(ACCOUNT_TABS.length).toBe(4)
+    it('has length 5', () => {
+      expect(ACCOUNT_TABS.length).toBe(5)
     })
   })
 
@@ -43,6 +43,10 @@ describe('account-tabs', () => {
 
     it('returns privacy when given "privacy"', () => {
       expect(normalizeAccountTab('privacy')).toBe('privacy')
+    })
+
+    it('returns shared-with-me when given "shared-with-me"', () => {
+      expect(normalizeAccountTab('shared-with-me')).toBe('shared-with-me')
     })
 
     it('returns restrictions when given "restrictions"', () => {

@@ -19,7 +19,7 @@
   "settings": {
     "privacySharing": {
       "title": "Privacy & Sharing",
-      "subtitle": "Control whether administrators can see an identifiable summary of your reading activity.",
+      "subtitle": "Control whether administrators and people you explicitly add can see an identifiable summary of your reading activity.",
       "levelLegend": "Reading insights sharing level",
       "current": "Current setting",
       "levels": {
@@ -49,14 +49,14 @@
       },
       "confirm": {
         "shareTitle": "Enable {level}?",
-        "shareDescription": "Administrators with permission will be able to see the following information.",
+        "shareDescription": "Administrators with permission and people you explicitly add will be able to see the following information.",
         "stopTitle": "Stop sharing reading insights?",
-        "stopDescription": "Administrator access will be blocked immediately. Existing access records remain in your history.",
-        "recordedNotice": "Each administrator profile view is recorded and appears in your access history."
+        "stopDescription": "Administrator and peer access will be blocked immediately. Existing access records remain in your history.",
+        "recordedNotice": "Each shared-profile view is recorded and appears in your access history."
       },
       "preview": {
         "title": "Preview your shared profile",
-        "description": "See the information currently available to authorized administrators.",
+        "description": "See the information currently available to authorized administrators and people you add.",
         "action": "Load preview",
         "readingTime": "Reading time",
         "activeDays": "Active days",
@@ -66,9 +66,19 @@
       },
       "history": {
         "title": "Profile access history",
-        "description": "Recent administrator views of your shared reading profile.",
-        "empty": "No administrator has viewed your shared reading profile.",
+        "description": "Recent views of your shared reading profile.",
+        "empty": "No one has viewed your shared reading profile.",
         "paginationLabel": "Profile access history pages"
+      },
+      "viewers": {
+        "title": "People who can view your reading insights",
+        "description": "Only people you add here can use the Shared with me page to view your profile.",
+        "empty": "No one has peer access to your reading insights.",
+        "search": "Search people",
+        "add": "Add",
+        "added": "Added",
+        "revoke": "Revoke",
+        "error": "Could not update reading-insights access."
       },
       "durationMinutes": "{count, plural, one {# minute} other {# minutes}}",
       "durationHours": "{count, plural, one {# hour} other {# hours}}",
@@ -78,6 +88,12 @@
         "save": "Failed to update sharing settings.",
         "preview": "Failed to load the shared-profile preview."
       }
+    },
+    "sharedWithMe": {
+      "title": "Shared with me",
+      "description": "Reading profiles that people have explicitly shared with your account.",
+      "empty": "No one has shared their reading insights with you.",
+      "error": "Failed to load shared reading profiles."
     },
     "appearance": {
       "language": {
@@ -481,6 +497,7 @@
       "tabs": {
         "profile": "Profile",
         "privacy": "Privacy & Sharing",
+        "shared-with-me": "Shared with me",
         "notifications": "Notifications",
         "restrictions": "Restrictions"
       },
@@ -2508,6 +2525,7 @@
       },
       "errors": {
         "READING_INSIGHTS_PRIVATE": "This user is not sharing reading insights.",
+        "READING_INSIGHTS_NOT_SHARED": "This reading profile is not shared with your account.",
         "READING_INSIGHTS_SUMMARY_ONLY": "This user shares summary insights only.",
         "READING_INSIGHTS_VIEW_SESSION_REQUIRED": "A profile view session is required.",
         "READING_INSIGHTS_VIEW_SESSION_INVALID": "This profile view expired or is no longer valid.",
@@ -2962,6 +2980,8 @@
       "UserContentFiltersSet": "Update content filters",
       "UserUnlock": "Unlock account",
       "ReadingInsightsSharingUpdate": "Update insight sharing",
+      "ReadingInsightsViewerGrant": "Grant insight access",
+      "ReadingInsightsViewerRevoke": "Revoke insight access",
       "ReadingInsightsProfileView": "View shared insights",
       "LibraryCreate": "Create library",
       "LibraryUpdate": "Update library",
@@ -7267,6 +7287,7 @@
     "account": {
       "profile": "Account",
       "privacy": "Privacy & Sharing",
+      "shared-with-me": "Shared with me",
       "notifications": "Notifications",
       "restrictions": "Content Restrictions"
     },

@@ -28,6 +28,7 @@ vi.mock('@/features/auth/composables/usePermissions', () => ({
 
 vi.mock('../AccountSettings.vue', () => ({ default: { template: '<div data-testid="account-settings" />' } }))
 vi.mock('../PrivacySharingSettings.vue', () => ({ default: { template: '<div data-testid="privacy-sharing-settings" />' } }))
+vi.mock('../SharedWithMeSettings.vue', () => ({ default: { template: '<div data-testid="shared-with-me-settings" />' } }))
 vi.mock('@/features/notifications/components/NotificationPreferences.vue', () => ({
   default: { template: '<div data-testid="notification-preferences" />' },
 }))
@@ -45,11 +46,12 @@ describe('AccountAllSettings', () => {
   })
 
   describe('non-demo user', () => {
-    it('sees Profile, Privacy, and Notifications tabs', () => {
+    it('sees Profile, Privacy, Shared with me, and Notifications tabs', () => {
       const wrapper = mountComponent()
       const labels = wrapper.findAll('button').map((b) => b.text())
       expect(labels).toContain('Profile')
       expect(labels).toContain('Privacy & Sharing')
+      expect(labels).toContain('Shared with me')
       expect(labels).toContain('Notifications')
     })
 
@@ -78,6 +80,12 @@ describe('AccountAllSettings', () => {
     it('shows PrivacySharingSettings when tab=privacy', () => {
       const wrapper = mountComponent('privacy')
       expect(wrapper.find('[data-testid="privacy-sharing-settings"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="account-settings"]').exists()).toBe(false)
+    })
+
+    it('shows SharedWithMeSettings when tab=shared-with-me', () => {
+      const wrapper = mountComponent('shared-with-me')
+      expect(wrapper.find('[data-testid="shared-with-me-settings"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="account-settings"]').exists()).toBe(false)
     })
 

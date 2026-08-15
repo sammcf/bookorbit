@@ -1,9 +1,12 @@
-import { Body, Controller, Get, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Put, Query } from '@nestjs/common';
+import { Permission } from '@bookorbit/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import {
   ReadingInsightsAccessHistoryQueryDto,
+  ReadingInsightsViewerListQueryDto,
   SharedReadingInsightsQueryDto,
   UpdateReadingInsightsSharingDto,
 } from './dto/shared-reading-insights.dto';
@@ -31,5 +34,30 @@ export class ReadingInsightsSharingController {
   @Get('me/access-history')
   getMyAccessHistory(@CurrentUser() user: RequestUser, @Query() query: ReadingInsightsAccessHistoryQueryDto) {
     return this.service.getMyAccessHistory(user.id, query.page, query.pageSize);
+  }
+
+  @Get('me/viewers')
+  @RequirePermission(Permission.ManageUsers)
+  getMyViewers(@CurrentUser() user: RequestUser, @Query() query: ReadingInsightsViewerListQueryDto) {
+    return this.service.listMyViewers(user.id, query.page, query.pageSize, query.search);
+  }
+
+  @Get('me/eligible-viewers')
+  @RequirePermission(Permission.ManageUsers)
+  getEligibleViewers(@CurrentUser() user: RequestUser, @Query() query: ReadingInsightsViewerListQueryDto) {
+    return this.service.listEligibleViewers(user.id, query.page, query.pageSize, query.search);
+  }
+
+  @Put('me/viewers/:viewerUserId')
+  @RequirePermission(Permission.ManageUsers)
+  grantViewer(@CurrentUser() user: RequestUser, @Param('viewerUserId', ParseIntPipe) viewerUserId: number) {
+    return this.service.grantViewer(user, viewerUserId);
+  }
+
+  @Delete('me/viewers/:viewerUserId')
+  @RequirePermission(Permission.ManageUsers)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  revokeViewer(@CurrentUser() user: RequestUser, @Param('viewerUserId', ParseIntPipe) viewerUserId: number) {
+    return this.service.revokeViewer(user, viewerUserId);
   }
 }

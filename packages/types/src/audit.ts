@@ -30,6 +30,8 @@ export enum AuditAction {
   UserContentFiltersSet = "user.content_filters.set",
   UserUnlock = "user.unlock",
   ReadingInsightsSharingUpdate = "reading_insights.sharing.update",
+  ReadingInsightsViewerGrant = "reading_insights.viewer.grant",
+  ReadingInsightsViewerRevoke = "reading_insights.viewer.revoke",
   ReadingInsightsProfileView = "reading_insights.profile.view",
 
   LibraryCreate = "library.create",

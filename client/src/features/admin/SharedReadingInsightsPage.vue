@@ -8,10 +8,10 @@ import type { BroadReadingGenre } from '@bookorbit/types'
 import { formatDate, formatDateTime, formatNumber } from '@/i18n/formatters'
 import { useSharedReadingInsights } from './composables/useSharedReadingInsights'
 
-const props = defineProps<{ userId: number }>()
+const props = withDefaults(defineProps<{ userId: number; accessMode?: 'admin' | 'grant' }>(), { accessMode: 'admin' })
 const { t } = useI18n()
 const router = useRouter()
-const insights = useSharedReadingInsights(() => props.userId)
+const insights = useSharedReadingInsights(() => props.userId, props.accessMode)
 const rankedGroups = computed(() => {
   const detail = insights.detail.value
   if (!detail) return []
@@ -52,6 +52,10 @@ onMounted(insights.initialize)
 watch(() => props.userId, insights.initialize)
 
 function handleBack() {
+  if (props.accessMode === 'grant') {
+    router.push({ name: 'settings-account', query: { tab: 'shared-with-me' } })
+    return
+  }
   router.push({ name: 'settings-admin', query: { tab: 'account-activity' } })
 }
 

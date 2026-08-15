@@ -110,6 +110,13 @@ export const routes: RouteRecordRaw[] = [
             meta: { title: resolveAccountTitle },
           },
           {
+            path: 'shared-reading/:userId',
+            name: 'settings-shared-reading',
+            component: () => import('@/features/admin/SharedReadingInsightsPage.vue'),
+            props: (route) => ({ userId: Number(route.params.userId), accessMode: 'grant' }),
+            meta: { maxWidth: 'max-w-6xl', title: () => t('titles.account.shared-with-me') },
+          },
+          {
             path: 'notifications',
             name: 'settings-notifications',
             redirect: () => ({

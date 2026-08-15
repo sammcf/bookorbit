@@ -2,6 +2,7 @@ import 'reflect-metadata';
 
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { ReadingInsightsSharingController } from './reading-insights-sharing.controller';
+import { GrantedReadingInsightsController } from './granted-reading-insights.controller';
 import { SharedReadingInsightsController } from './shared-reading-insights.controller';
 import { SharedReadingInsightsModule } from './shared-reading-insights.module';
 import { SharedReadingInsightsRepository } from './shared-reading-insights.repository';
@@ -12,6 +13,7 @@ describe('SharedReadingInsightsModule', () => {
     expect(Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, SharedReadingInsightsModule)).toEqual([
       ReadingInsightsSharingController,
       SharedReadingInsightsController,
+      GrantedReadingInsightsController,
     ]);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, SharedReadingInsightsModule)).toEqual([
       SharedReadingInsightsService,

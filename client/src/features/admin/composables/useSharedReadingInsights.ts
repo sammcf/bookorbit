@@ -1,15 +1,12 @@
 import { ref, toValue, type MaybeRefOrGetter } from 'vue'
-import type {
-  AccountActivityDetail,
-  SharedReadingInsightsDetail,
-  SharedReadingInsightsSummary,
-  SharedReadingInsightsViewSession,
-} from '@bookorbit/types'
+import type { SharedReadingInsightsDetail, SharedReadingInsightsSummary, SharedReadingInsightsViewSession } from '@bookorbit/types'
 
 import { api } from '@/lib/api'
 
-export function useSharedReadingInsights(userId: MaybeRefOrGetter<number>) {
-  const account = ref<AccountActivityDetail | null>(null)
+type SharedInsightsAccessMode = 'admin' | 'grant'
+
+export function useSharedReadingInsights(userId: MaybeRefOrGetter<number>, accessMode: SharedInsightsAccessMode = 'admin') {
+  const account = ref<{ id: number; name: string } | null>(null)
   const session = ref<SharedReadingInsightsViewSession | null>(null)
   const summary = ref<SharedReadingInsightsSummary | null>(null)
   const detail = ref<SharedReadingInsightsDetail | null>(null)
@@ -28,13 +25,26 @@ export function useSharedReadingInsights(userId: MaybeRefOrGetter<number>) {
     summary.value = null
     detail.value = null
     try {
+      if (accessMode === 'grant') {
+        const sessionResponse = await api(`/api/v1/reading-insights-sharing/shared-with-me/${currentUserId}/view-sessions`, { method: 'POST' })
+        if (version !== requestVersion) return
+        if (!sessionResponse.ok) {
+          const payload = (await sessionResponse.json().catch(() => null)) as { errorCode?: string } | null
+          throw new Error(payload?.errorCode ?? 'LOAD_FAILED')
+        }
+        session.value = (await sessionResponse.json()) as SharedReadingInsightsViewSession
+        if (!session.value.subject) throw new Error('LOAD_FAILED')
+        account.value = { id: session.value.subject.subjectUserId, name: session.value.subject.name }
+        await loadInsights(version, currentUserId)
+        return
+      }
       const [accountResponse, sessionResponse] = await Promise.all([
         api(`/api/v1/account-activity/${currentUserId}`),
         api(`/api/v1/shared-reading-insights/${currentUserId}/view-sessions`, { method: 'POST' }),
       ])
       if (version !== requestVersion) return
       if (!accountResponse.ok) throw new Error('LOAD_FAILED')
-      account.value = (await accountResponse.json()) as AccountActivityDetail
+      account.value = (await accountResponse.json()) as { id: number; name: string }
       if (!sessionResponse.ok) {
         const payload = (await sessionResponse.json().catch(() => null)) as { errorCode?: string } | null
         throw new Error(payload?.errorCode ?? 'LOAD_FAILED')
@@ -59,8 +69,10 @@ export function useSharedReadingInsights(userId: MaybeRefOrGetter<number>) {
     summary.value = null
     detail.value = null
     const headers = { 'x-reading-insights-view-session': currentSession.viewSessionId }
+    const resourceBase =
+      accessMode === 'grant' ? `/api/v1/reading-insights-sharing/shared-with-me/${currentUserId}` : `/api/v1/shared-reading-insights/${currentUserId}`
     try {
-      const summaryResponse = await api(`/api/v1/shared-reading-insights/${currentUserId}/summary?days=${days.value}`, { headers })
+      const summaryResponse = await api(`${resourceBase}/summary?days=${days.value}`, { headers })
       if (version !== requestVersion) return
       if (!summaryResponse.ok) {
         const payload = (await summaryResponse.json().catch(() => null)) as { errorCode?: string } | null
@@ -68,7 +80,7 @@ export function useSharedReadingInsights(userId: MaybeRefOrGetter<number>) {
       }
       summary.value = (await summaryResponse.json()) as SharedReadingInsightsSummary
       if (summary.value.sharingLevel === 'detailed') {
-        const detailResponse = await api(`/api/v1/shared-reading-insights/${currentUserId}/detailed?days=${days.value}`, { headers })
+        const detailResponse = await api(`${resourceBase}/detailed?days=${days.value}`, { headers })
         if (version !== requestVersion) return
         if (!detailResponse.ok) {
           const payload = (await detailResponse.json().catch(() => null)) as { errorCode?: string } | null

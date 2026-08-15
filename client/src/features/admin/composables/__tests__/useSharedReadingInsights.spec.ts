@@ -47,6 +47,28 @@ describe('useSharedReadingInsights', () => {
     expect(apiMock.mock.calls.some(([input]) => input.includes('/detailed?'))).toBe(false)
   })
 
+  it('uses only grant-scoped endpoints for peer access', async () => {
+    apiMock.mockImplementation(async (input) => {
+      if (input.endsWith('/view-sessions')) {
+        return response({
+          viewSessionId: 'peer-session',
+          sharingLevel: 'summary',
+          expiresAt: '2026-07-01',
+          subject: { subjectUserId: 9, name: 'Sam' },
+        })
+      }
+      if (input.includes('/summary?')) return response(summary)
+      return response({}, false)
+    })
+    const insights = useSharedReadingInsights(9, 'grant')
+
+    await insights.initialize()
+
+    expect(apiMock.mock.calls.some(([input]) => input.includes('/account-activity/'))).toBe(false)
+    expect(apiMock.mock.calls.every(([input]) => input.includes('/reading-insights-sharing/shared-with-me/'))).toBe(true)
+    expect(insights.account.value).toEqual({ id: 9, name: 'Sam' })
+  })
+
   it('requests detailed fields only when the session permits them', async () => {
     apiMock.mockImplementation(async (input) => {
       if (input === '/api/v1/account-activity/9') return response({ id: 9, name: 'Reader' })
